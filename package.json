@@ -1,11 +1,11 @@
 {
   "name": "md3-browser-dev",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "MD3 Браузер: браузер для Windows в стиле Material Design 3",
   "scripts": {
     "start": "electron app",
-    "test": "node test/test.mjs"
+    "test": "node test/test.mjs && node test/dial.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",

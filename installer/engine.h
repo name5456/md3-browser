@@ -3,7 +3,7 @@
 #include <string>
 #include <atomic>
 using std::wstring;
-#define APP_VERSION L"1.1.0"
+#define APP_VERSION L"1.2.0"
 #define APP_TITLE L"MD3 Браузер"
 struct Progress { std::atomic<double> value{0}; std::atomic<bool> cancel{false}, committing{false}; };
 struct Installed { bool found=false; wstring dir, version; };

@@ -1162,8 +1162,12 @@ var import_electron2 = require("electron");
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
 var extensionFiles = require("./extensions.cjs");
+var { createDial } = require("./dial.cjs");
 
 // src/address.js
+var searchEngines = { google: ["Google", "https://www.google.com/search?q="], yandex: ["Яндекс", "https://yandex.ru/search/?text="], duck: ["DuckDuckGo", "https://duckduckgo.com/?q="], bing: ["Bing", "https://www.bing.com/search?q="] };
+var searchEngine = () => searchEngines[data.engine] || searchEngines.google;
+var searchUrl = (text) => searchEngine()[1] + encodeURIComponent(text);
 function toUrl(input) {
   const text = String(input).trim();
   if (!text) return "";
@@ -1172,7 +1176,7 @@ function toUrl(input) {
   const local = host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
   const site = !/\s/.test(text) && (local || /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.(\p{L}{2,}|xn--[\w-]+)$/u.test(host));
   if (site) return (local ? "http://" : "https://") + text;
-  return "https://www.google.com/search?q=" + encodeURIComponent(text);
+  return searchUrl(text);
 }
 
 // node_modules/@material/material-color-utilities/utils/math_utils.js
@@ -16922,7 +16926,7 @@ if (process.env.MD3_DATA) import_electron2.app.setPath("userData", process.env.M
 if (!import_electron2.app.requestSingleInstanceLock()) import_electron2.app.exit(0);
 import_electron2.app.userAgentFallback = import_electron2.app.userAgentFallback.replace(/ (md3-browser|MD3Browser|Electron)\/\S+/gi, "");
 var file = () => import_node_path2.default.join(import_electron2.app.getPath("userData"), "browser.json");
-var data = { tabs: [], active: 0, bookmarks: [], history: [], downloads: [], theme: "system", adsAllowed: [], extensions: [], bounds: null };
+var data = { tabs: [], active: 0, bookmarks: [], history: [], downloads: [], theme: "system", adsAllowed: [], extensions: [], bounds: null, engine: "google" };
 var win;
 var saveTimer;
 var nextId = 1;
@@ -16940,6 +16944,10 @@ var privAds = /* @__PURE__ */ new Map();
 var privColors = {};
 var shownPriv = false;
 var lastNormal = 0;
+var dial;
+// Две вкладки рядом: [левая, правая]. Видны, пока выбрана одна из них
+var split = null;
+var pairNow = () => split?.includes(activeId) ? split : null;
 function incognito() {
   if (!privSession) {
     privSession = import_electron2.session.fromPartition("incognito-" + ++privCount);
@@ -16992,8 +17000,10 @@ function push() {
     pushTimer = null;
     if (!win || win.isDestroyed()) return;
     win.webContents.send("state", {
-      tabs: tabs.map(({ id, url, title, icon, loading, error: error2, back, forward, zoom: zoom2, blocked, priv, pin, audible, muted }) => ({ id, url, title, icon, loading, error: error2, back, forward, zoom: zoom2, blocked, priv, pin, audible, muted, adsAllowed: adsOff(hostOf(url), priv) })),
+      tabs: tabs.map(({ id, url, title, icon, loading, error: error2, back, forward, zoom: zoom2, blocked, priv, pin, audible, muted, asleep }) => ({ id, url, title, icon, loading, error: error2, back, forward, zoom: zoom2, blocked, priv, pin, audible, muted, asleep, adsAllowed: adsOff(hostOf(url), priv) })),
       activeId,
+      split,
+      engine: searchEngine()[0],
       priv: shownPriv,
       colors: shownPriv ? privColors : colors,
       extensions: data.extensions.map((x) => ({ key: x.key, on: x.on, name: x.name, version: x.version, ...extInfo.get(x.key) })),
@@ -17047,17 +17057,47 @@ function syncMode() {
   }, priv ? 260 : 120);
 }
 function layout() {
-  const cur = active();
+  const cur = active(), pair = pairNow();
   for (const t of tabs) {
     if (!t.view) continue;
-    const show = t === cur && !!t.url && !t.error;
+    const side = pair ? pair.indexOf(t.id) : -1;
+    const show = (t === cur || side >= 0 && !cur.fullscreen) && !!t.url && !t.error;
     t.view.setVisible(show);
-    if (show) {
-      const [width, height] = win.getContentSize();
-      t.view.setBounds(t.fullscreen ? { x: 0, y: 0, width, height } : area);
-      t.view.setBorderRadius(t.fullscreen ? 0 : 16);
-    }
+    if (!show) continue;
+    const [width, height] = win.getContentSize(), half = Math.floor((area.width - 8) / 2);
+    // В разделённом экране вокруг страницы остаётся место для рамки выбранной половины
+    t.view.setBounds(t.fullscreen ? { x: 0, y: 0, width, height } : side >= 0 ? { x: area.x + side * (half + 8) + 3, y: area.y + 3, width: Math.max(0, half - 6), height: Math.max(0, area.height - 6) } : area);
+    t.view.setBorderRadius(t.fullscreen ? 0 : side >= 0 ? 13 : 16);
   }
+}
+function splitWith(t) {
+  const cur = active();
+  if (!t?.url || !cur?.url || t === cur || t.priv !== cur.priv) return;
+  split = [cur.id, t.id];
+  wake(t);
+  layout();
+  changed();
+}
+// Спящая вкладка не занимает память. История переходов и прокрутка возвращаются при открытии
+function sleep(t) {
+  if (!t?.view || !t.url || t.id === activeId || pairNow()?.includes(t.id)) return;
+  const { view } = t, h = view.webContents.navigationHistory;
+  t.nav = t.error ? null : { entries: h.getAllEntries(), index: h.getActiveIndex() };
+  t.view = null;
+  win.contentView.removeChildView(view);
+  view.webContents.close();
+  Object.assign(t, { asleep: true, loading: false, audible: false, zoom: 100 });
+  push();
+}
+function wake(t) {
+  if (!t.url || t.view) return;
+  const nav = t.nav;
+  t.nav = null;
+  t.asleep = false;
+  if (!nav?.entries.length) return go(t, t.url);
+  createView(t);
+  t.view.webContents.navigationHistory.restore(nav).catch(() => {
+  });
 }
 function newTab({ url = "", title = "", activate = true, after = null, defer = false, pin = false, priv = !!after?.priv } = {}) {
   const t = { id: nextId++, url, title, icon: "", loading: false, error: "", back: false, forward: false, zoom: 100, blocked: 0, view: null, priv, pin: pin && !priv, audible: false, muted: false };
@@ -17075,7 +17115,9 @@ function select(id) {
   activeId = id;
   syncMode();
   const t = active();
-  if (t.url && !t.view) go(t, t.url);
+  suggest(null);
+  wake(t);
+  if (pairNow()) for (const x of tabs) if (split.includes(x.id)) wake(x);
   layout();
   changed();
   if (t.url) t.view.webContents.focus();
@@ -17087,7 +17129,8 @@ function select(id) {
 function closeTab(id) {
   const i = tabs.findIndex((t2) => t2.id === id);
   if (i < 0) return;
-  const [t] = tabs.splice(i, 1);
+  const [t] = tabs.splice(i, 1), mate = split?.includes(id) ? tabs.find((x) => x.id !== id && split.includes(x.id)) : null;
+  if (mate) split = null;
   if (t.url && !t.priv) closed = [{ url: t.url, title: t.title }, ...closed].slice(0, 20);
   if (t.view) {
     win.contentView.removeChildView(t.view);
@@ -17096,12 +17139,18 @@ function closeTab(id) {
   }
   if (t.priv) endIncognito();
   if (!tabs.length) newTab();
-  else if (activeId === id) select(tabs[Math.min(i, tabs.length - 1)].id);
-  else changed();
+  else if (activeId === id) select((mate || tabs[Math.min(i, tabs.length - 1)]).id);
+  else {
+    layout();
+    changed();
+  }
 }
 function go(t, url) {
   t.url = url;
   t.error = "";
+  t.nav = null;
+  t.asleep = false;
+  suggest(null);
   if (!t.view) createView(t);
   t.view.webContents.loadURL(url).catch(() => {
   });
@@ -17112,7 +17161,13 @@ function createView(t, webContents) {
   t.view = webContents ? new import_electron2.WebContentsView({ webContents }) : new import_electron2.WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, ...t.priv ? { session: incognito() } : {} } });
   t.view.setBackgroundColor("#ffffff");
   win.contentView.addChildView(t.view);
-  const wc = t.view.webContents;
+  const wc = t.view.webContents, view = t.view;
+  wc.on("focus", () => {
+    if (t.id === activeId || !pairNow()?.includes(t.id)) return;
+    activeId = t.id;
+    syncMode();
+    changed();
+  });
   const nav = () => {
     t.back = wc.navigationHistory.canGoBack();
     t.forward = wc.navigationHistory.canGoForward();
@@ -17136,6 +17191,7 @@ function createView(t, webContents) {
   });
   wc.on("did-stop-loading", () => {
     t.loading = false;
+    if (!t.title) t.title = wc.getTitle();
     nav();
     push();
   });
@@ -17165,6 +17221,7 @@ function createView(t, webContents) {
   wc.on("page-favicon-updated", (_e, icons) => {
     if (t.priv) return loadPrivateIcon(t, wc, icons[0]);
     t.icon = icons[0] || "";
+    dial.visited(t.url);
     push();
   });
   wc.on("audio-state-changed", (e) => {
@@ -17200,7 +17257,7 @@ function createView(t, webContents) {
   });
   wc.on("found-in-page", (_e, r) => toUi("found", r.activeMatchOrdinal, r.matches));
   wc.on("destroyed", () => {
-    if (t.view) {
+    if (t.view === view) {
       t.view = null;
       closeTab(t.id);
     }
@@ -17253,6 +17310,11 @@ function contextMenu(t, wc, p) {
   if (/^https?:/.test(p.linkURL)) {
     add("\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 \u043D\u043E\u0432\u043E\u0439 \u0432\u043A\u043B\u0430\u0434\u043A\u0435", () => newTab({ url: p.linkURL, activate: false, after: t }));
     if (!t.priv) add("Открыть в инкогнито", () => newTab({ url: p.linkURL, priv: true }));
+    add("Открыть рядом", () => {
+      select(t.id);
+      splitWith(newTab({ url: p.linkURL, activate: false, after: t }));
+    });
+    if (!t.priv && !dial.find(p.linkURL)) add("Добавить на табло", () => dial.add(p.linkURL, p.linkText.trim().slice(0, 60)));
     add("\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u0441\u044B\u043B\u043A\u0443", () => import_electron2.clipboard.writeText(p.linkURL));
     line();
   }
@@ -17268,7 +17330,7 @@ function contextMenu(t, wc, p) {
     line();
   } else if (p.selectionText.trim()) {
     add("\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C", () => wc.copy());
-    add("\u041D\u0430\u0439\u0442\u0438 \u0432 Google", () => newTab({ url: "https://www.google.com/search?q=" + encodeURIComponent(p.selectionText.trim()), after: t }));
+    add("Найти в " + searchEngine()[0], () => newTab({ url: searchUrl(p.selectionText.trim()), after: t }));
     line();
   }
   add("\u041D\u0430\u0437\u0430\u0434", () => command("back"), t.back);
@@ -17316,6 +17378,46 @@ var commands = {
   "tab-menu": (id) => {
     const t = tabs.find((x) => x.id === id);
     if (t) tabMenu(t);
+  },
+  move: (id, over) => {
+    const from = tabs.findIndex((t) => t.id === id), to = tabs.findIndex((t) => t.id === over), a = tabs[from], b = tabs[to];
+    if (!a || !b || a === b || a.priv !== b.priv || a.pin !== b.pin) return;
+    tabs.splice(from, 1);
+    tabs.splice(to, 0, a);
+    changed();
+  },
+  split: (id) => splitWith(tabs.find((t) => t.id === id)),
+  unsplit: () => {
+    split = null;
+    layout();
+    changed();
+  },
+  sleep: (id) => sleep(tabs.find((t) => t.id === id)),
+  suggest: (d) => suggest(d),
+  "engine-menu": () => import_electron2.Menu.buildFromTemplate(Object.entries(searchEngines).map(([key, [label]]) => ({ label, type: "radio", checked: searchEngine() === searchEngines[key], click: () => command("engine", key) }))).popup({ window: win }),
+  engine: (key) => {
+    if (!Object.hasOwn(searchEngines, key)) return;
+    data.engine = key;
+    changed();
+  },
+  "open-tab": (url, priv) => /^https?:/.test(url) && newTab({ url, activate: !!priv, ...priv ? { priv: true } : {} }),
+  "dial-add": (url, title) => {
+    const u = toUrl(url);
+    if (/^https?:/.test(u)) dial.add(u, title);
+  },
+  "dial-edit": (id, title, url) => dial.edit(id, title, url ? toUrl(url) : ""),
+  "dial-remove": (id) => dial.remove(id),
+  "dial-undo": () => dial.undo(),
+  "dial-move": (id, target, where) => dial.move(id, target, where),
+  "dial-out": (id) => dial.out(id),
+  "dial-ungroup": (id) => dial.ungroup(id),
+  "dial-set": (options) => dial.set(options),
+  "dial-picture": (url) => dial.picture(url),
+  "dial-menu": (id) => dialMenu(id),
+  "dial-page": () => {
+    const t = active(), x = dial.find(t.url);
+    if (x) dial.remove(x.id);
+    else if (/^https?:/.test(t.url) && !t.error && !t.priv) dial.add(t.url, t.title);
   },
   tools: () => toolsMenu(),
   shot: () => saveShot(),
@@ -17433,6 +17535,7 @@ function keys(e, k) {
     }
   };
   else if (c && code === "KeyR" || code === "F5") run = () => command("reload");
+  else if (c && k.shift && code === "KeyD") run = () => command("dial-page");
   else if (c && code === "KeyD") run = () => command("bookmark");
   else if (c && code === "KeyH") run = () => toUi("panel", "history");
   else if (c && code === "KeyJ") run = () => toUi("panel", "downloads");
@@ -17506,14 +17609,60 @@ async function togglePip() {
   tell("На странице нет видео", "Запусти видео и попробуй ещё раз.");
 }
 function toolsMenu() {
-  const page = !!active().url && !active().error;
+  const t = active(), page = !!t.url && !t.error, others = tabs.filter((x) => x !== t && x.url && x.priv === t.priv);
   import_electron2.Menu.buildFromTemplate([
     { label: "Видео поверх окон", enabled: page, click: () => command("pip") },
     { type: "separator" },
     { label: "Снимок страницы", accelerator: "Ctrl+Shift+S", registerAccelerator: false, enabled: page, click: () => command("shot") },
     { label: "Сохранить как PDF", enabled: page, click: () => command("pdf") },
-    { label: "Печать", accelerator: "Ctrl+P", registerAccelerator: false, enabled: page, click: () => command("print") }
+    { label: "Печать", accelerator: "Ctrl+P", registerAccelerator: false, enabled: page, click: () => command("print") },
+    { type: "separator" },
+    { label: dial.find(t.url) ? "Убрать с табло" : "Добавить на табло", accelerator: "Ctrl+Shift+D", registerAccelerator: false, enabled: page && !t.priv, click: () => command("dial-page") },
+    pairNow() ? { label: "Убрать разделение экрана", click: () => command("unsplit") } : { label: "Разделить экран с вкладкой", enabled: page && others.length > 0, submenu: others.slice(0, 20).map((x) => ({ label: (x.title || hostOf(x.url)).slice(0, 60).replaceAll("&", "&&"), click: () => splitWith(x) })) }
   ]).popup({ window: win });
+}
+function dialMenu(id) {
+  const x = dial.get(id);
+  if (!x) return;
+  const many = x.items;
+  import_electron2.Menu.buildFromTemplate(many ? [
+    { label: "Открыть все", click: () => many.forEach((i) => newTab({ url: i.url, activate: false })) },
+    { label: "Переименовать", click: () => toUi("dial-edit", id) },
+    { label: "Разобрать папку", click: () => dial.ungroup(id) },
+    { type: "separator" },
+    { label: "Удалить", click: () => dial.remove(id) }
+  ] : [
+    { label: "Открыть в новой вкладке", click: () => newTab({ url: x.url, activate: false }) },
+    { label: "Открыть в инкогнито", click: () => newTab({ url: x.url, priv: true }) },
+    { type: "separator" },
+    { label: "Изменить", click: () => toUi("dial-edit", id) },
+    ...dial.folderOf(id) ? [{ label: "Вынести из папки", click: () => dial.out(id) }] : [],
+    { label: "Удалить", click: () => dial.remove(id) }
+  ]).popup({ window: win });
+}
+// Подсказки адресной строки. Страница сайта лежит поверх интерфейса, поэтому список живёт в отдельном слое над ней
+var sug, sugReady, sugOn = false;
+function suggest(d) {
+  if (!d?.items?.length) {
+    if (sugOn) sug.setVisible(false);
+    sugOn = false;
+    return;
+  }
+  if (!sug) {
+    sug = new import_electron2.WebContentsView({ webPreferences: { preload: import_node_path2.default.join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true } });
+    sug.setBackgroundColor("#00000000");
+    sug.webContents.on("will-navigate", (e) => e.preventDefault());
+    sug.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    sugReady = new Promise((r) => sug.webContents.once("did-finish-load", r));
+    sug.webContents.loadFile(import_node_path2.default.join(__dirname, "ui", "suggest.html"));
+  }
+  sug.setBounds({ x: Math.round(d.x), y: Math.round(d.y), width: Math.round(d.width), height: d.items.length * 48 + 32 });
+  if (!sugOn) {
+    win.contentView.addChildView(sug);
+    sug.setVisible(true);
+  }
+  sugOn = true;
+  sugReady.then(() => sug.webContents.send("event", "list", { items: d.items, selected: d.selected, colors: shownPriv ? privColors : colors }));
 }
 function tabMenu(t) {
   const same = tabs.filter((x) => x.priv === t.priv && !x.pin), after = same.filter((x) => tabs.indexOf(x) > tabs.indexOf(t)), others = same.filter((x) => x !== t);
@@ -17524,6 +17673,9 @@ function tabMenu(t) {
   import_electron2.Menu.buildFromTemplate([
     ...t.priv ? [] : [{ label: t.pin ? "Открепить" : "Закрепить", click: () => command("pin", t.id) }],
     { label: "Дублировать", enabled: !!t.url, click: () => newTab({ url: t.url, title: t.title, after: t }) },
+    { label: "Открыть рядом с текущей", enabled: t.id !== activeId && !!t.url && !!active().url && t.priv === active().priv, click: () => splitWith(t) },
+    { label: "Усыпить", enabled: t.id !== activeId && !!t.view && !pairNow()?.includes(t.id), click: () => sleep(t) },
+    { label: "Усыпить остальные", enabled: tabs.some((x) => x.view && x !== t && x.id !== activeId && !x.audible), click: () => tabs.filter((x) => x !== t && !x.audible).forEach(sleep) },
     { label: t.muted ? "Включить звук" : "Выключить звук", enabled: !!t.url, click: () => command("mute", t.id) },
     { type: "separator" },
     { label: "Закрыть", click: () => closeTab(t.id) },
@@ -17700,6 +17852,9 @@ import_electron2.app.on("window-all-closed", () => import_electron2.app.quit());
 import_electron2.app.whenReady().then(() => {
   import_electron2.Menu.setApplicationMenu(null);
   load2();
+  dial = createDial({ dir: import_electron2.app.getPath("userData"), fetch: (u, o) => import_electron2.session.defaultSession.fetch(u, o), bookmarks: data.bookmarks, send: (...a) => {
+    if (win && !win.isDestroyed()) toUi(...a);
+  } });
   setupSession(import_electron2.session.defaultSession, false);
   const extensionsReady = startExtensions();
   const b = data.bounds, visible = b && import_electron2.screen.getAllDisplays().some(({ workArea: w }) => b.x < w.x + w.width - 100 && b.x + b.width > w.x + 100 && b.y >= w.y - 10 && b.y < w.y + w.height - 60);
@@ -17728,8 +17883,10 @@ import_electron2.app.whenReady().then(() => {
   ui.setWindowOpenHandler(() => ({ action: "deny" }));
   import_electron2.ipcMain.on("command", (e, name, ...args) => {
     if (e.sender === ui) command(name, ...args);
+    else if (e.sender === sug?.webContents && name === "pick") toUi("pick", args[0]);
   });
   ui.once("did-finish-load", async () => {
+    dial.show();
     await Promise.race([extensionsReady, new Promise((r) => setTimeout(r, 4e3))]);
     for (const t of data.tabs) newTab({ url: t.url, title: t.title, pin: t.pin, activate: false, defer: true });
     const url = linkFrom(process.argv);
@@ -17748,6 +17905,7 @@ import_electron2.app.whenReady().then(() => {
     } catch (e) {
       console.error(e);
     }
+    sug?.webContents.close();
     for (const t of tabs) {
       const v = t.view;
       t.view = null;

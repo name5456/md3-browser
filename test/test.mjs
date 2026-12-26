@@ -21,7 +21,7 @@ const zz=ms=>new Promise(r=>setTimeout(r,ms));
 const until=async(f,ms=8000)=>{const e=Date.now()+ms; let v; while(Date.now()<e){ try{v=await f(); if(v) return v}catch{} await zz(50)} return v};
 let app,ui,st;
 async function start(){ app=await _electron.launch({executablePath:require('electron'),args:['--no-sandbox',process.env.APP||HERE+'/../app'],env:{...process.env,MD3_DATA:D,DISPLAY:DISP}});
- app.process().stderr.on('data',d=>{const s=''+d; if(/Error|rror:/.test(s)&&!/dbus|gpu|gl_|viz|ALSA|vaapi/i.test(s)) console.log('ERR',s.slice(0,300))});
+ app.process().stderr.on('data',d=>{const s=''+d; if(/TypeError|ReferenceError/.test(s)) bad++; if(/Error|rror:/.test(s)&&!/dbus|gpu|gl_|viz|ALSA|vaapi/i.test(s)) console.log('ERR',s.slice(0,300))});
  ui=await until(async()=>app.windows().find(w=>w.url().includes('index.html'))); ui.on('pageerror',e=>{console.log('PAGEERR',e.message);bad++});
  await app.evaluate(({app,dialog,Menu},DL)=>{app.setPath('downloads',DL); global.dl=[]; global.ans=0; dialog.showMessageBox=async(w,o)=>{dl.push(o.message+'|'+(o.detail||'')); return{response:ans}}; dialog.showOpenDialog=async()=>({canceled:false,filePaths:[global.pick]}); const b=Menu.buildFromTemplate; Menu.buildFromTemplate=t=>{global.menu=t; return {popup(){}}}},DL);
  await ui.evaluate(()=>window.browser.onState(s=>window.S=s)); await ui.evaluate(()=>window.browser.run('remove-history','x',0)); await zz(900);}
@@ -71,7 +71,7 @@ await run('pip'); await zz(500); ok('pip no video message',(await app.evaluate((
 await run('new'); await run('open',U+'video'); await until(async()=>(await act()).title==='video'); await zz(500);
 await app.evaluate(({webContents})=>webContents.getAllWebContents().find(w=>w.getURL().endsWith('/video')).executeJavaScript('document.querySelector("video").play()',true));
 ok('sound mark',await until(async()=>(await act()).audible)); shot('08-sound'); const c0=await app.evaluate(()=>dl.length); await run('pip'); ok('pip on',await until(async()=>(await pg('!!document.pictureInPictureElement')).find(x=>x[0].endsWith('/video'))[1])&&c0===await app.evaluate(()=>dl.length)); await run('pip'); ok('pip off',await until(async()=>!(await pg('!!document.pictureInPictureElement')).find(x=>x[0].endsWith('/video'))[1]));
-await run('tools'); await zz(200); ok('tools menu',await app.evaluate(()=>menu.length===5)); await ui.click('#panel-close'); await zz(400); ok('panel closes',await ui.evaluate(()=>document.querySelector('#panel').hidden));
+await run('tools'); await zz(200); ok('tools menu',await app.evaluate(()=>menu.length===8)); await ui.click('#panel-close'); await zz(400); ok('panel closes',await ui.evaluate(()=>document.querySelector('#panel').hidden));
 for(let i=0;i<12;i++) await run('new'); for(let i=0;i<9;i++) await run('close'); await run('incognito'); await run('incognito-end'); await run('incognito'); await zz(900); s=await get();
 ok('dom matches state',await ui.evaluate(()=>{const e=[...document.querySelectorAll('.tab')];return e.length===S.tabs.length&&e.findIndex(x=>x.classList.contains('on'))===S.tabs.findIndex(t=>t.id===S.activeId)&&!document.querySelector('.tab.in,.tab.out')})); ok('mode in sync',s.priv&&await ui.evaluate(()=>document.querySelector('#incognito').classList.contains('on')));
 await run('theme'); await zz(500); await run('theme'); await zz(500);
