@@ -2,9 +2,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const START = [["YouTube", "https://www.youtube.com/"], ["X", "https://x.com/"], ["Facebook", "https://www.facebook.com/"], ["Threads", "https://www.threads.com/"], ["Telegram", "https://web.telegram.org/"], ["Google", "https://www.google.com/"], ["DuckDuckGo", "https://duckduckgo.com/"], ["Википедия", "https://ru.wikipedia.org/"], ["GitHub", "https://github.com/"], ["Zona", "https://w140.zona.plus/"]];
-// Набор сайтов сменился в 1.2.1: главная страница старого сайта -> какие новые встают на её место
-const SWAP = { "vk.com": ["X", "Facebook", "Threads"], "ya.ru": ["DuckDuckGo"], "kinopoisk.ru": ["Zona"] };
+const START = [["YouTube", "https://www.youtube.com/"], ["X", "https://x.com/"], ["Facebook", "https://www.facebook.com/"], ["Threads", "https://www.threads.com/"], ["Telegram", "https://web.telegram.org/"], ["Google", "https://www.google.com/"], ["DuckDuckGo", "https://duckduckgo.com/"], ["Википедия", "https://ru.wikipedia.org/"], ["GitHub", "https://github.com/"]];
+// Набор сайтов сменился в 1.2.1: главная страница старого сайта -> какие новые встают на её место (пусто: плитка просто убирается)
+const SWAP = { "vk.com": ["X", "Facebook", "Threads"], "ya.ru": ["DuckDuckGo"], "kinopoisk.ru": [] };
 const host = (u) => {
   try {
     return new URL(u).hostname.replace(/^www\./, "");
@@ -112,9 +112,9 @@ function createDial({ dir, fetch, send, bookmarks }) {
       fs.renameSync(file, file + ".broken");
     } catch {
     }
-    // Первый запуск: закладки, которые раньше были на этой странице, и популярные сайты до десяти штук
+    // Первый запуск: закладки, которые раньше были на этой странице, и популярные сайты до девяти штук
     const items = bookmarks.slice(0, 12).map((b) => site(b.title, b.url)), known = new Set(items.map((x) => host(x.url)));
-    for (const [t, u] of START) if (items.length < 10 && !known.has(host(u))) items.push(site(t, u));
+    for (const [t, u] of START) if (items.length < 9 && !known.has(host(u))) items.push(site(t, u));
     data = { items, size: "m", often: true, wall: "none", set: 2 };
   }
   // Табло из 1.2.0: один раз меняем сайты на новые, остальные плитки не трогаем
