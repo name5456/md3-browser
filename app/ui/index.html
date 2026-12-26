@@ -1,0 +1,27 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>MD3 Браузер</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src http: https: data:">
+<link rel="stylesheet" href="ui.css"></head><body>
+<header id="strip"><div id="tabs" role="tablist"></div><button class="ib" id="new" data-i="add" title="Новая вкладка (Ctrl+T)"></button></header>
+<nav id="rail">
+  <button data-panel="bookmarks" data-i="bookmarks">Закладки</button>
+  <button data-panel="history" data-i="history">История</button>
+  <button data-panel="downloads" data-i="download">Загрузки</button>
+  <button data-panel="extensions" data-i="extension">Расширения</button>
+  <span class="grow"></span>
+  <button id="incognito"></button>
+  <button id="theme"></button>
+</nav>
+<div id="bar">
+  <button class="ib" id="back" data-i="arrow_back" title="Назад (Alt+←)"></button>
+  <button class="ib" id="forward" data-i="arrow_forward" title="Вперёд (Alt+→)"></button>
+  <button class="ib" id="reload"></button>
+  <form id="address"><span id="lock"></span><input id="url" aria-label="Поиск или адрес сайта" placeholder="Поиск в Google или адрес сайта" autocomplete="off" spellcheck="false">
+    <button type="button" id="ads"></button><button type="button" id="zoom" title="Вернуть 100% (Ctrl+0)"></button><button type="button" class="ib" id="star"></button></form>
+  <button class="ib" id="tools" data-i="more_vert" title="Инструменты страницы"></button>
+  <div id="progress"></div>
+</div>
+<form id="find" hidden><input id="needle" aria-label="Найти на странице" placeholder="Найти на странице"><span id="count"></span>
+  <button type="button" class="ib" id="prev" data-i="keyboard_arrow_up" title="Предыдущее"></button><button class="ib" data-i="keyboard_arrow_down" title="Следующее"></button><button type="button" class="ib" id="find-close" data-i="close" title="Закрыть"></button></form>
+<main id="page"></main>
+<aside id="panel" hidden><div class="head"><h2></h2><button class="text" id="clear">Очистить</button><button class="ib" id="panel-close" data-i="close" title="Закрыть панель"></button></div><div id="list"></div></aside>
+<script src="ui.js"></script></body></html>
