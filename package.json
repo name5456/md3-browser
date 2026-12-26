@@ -1,7 +1,7 @@
 {
   "name": "md3-browser-dev",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "MD3 Браузер: браузер для Windows в стиле Material Design 3",
   "scripts": {
     "start": "electron app",

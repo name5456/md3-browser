@@ -34,9 +34,9 @@ const site = (t) => ui.locator('.site', { has: ui.locator(`b:text-is("${t}")`) }
 
 fs.writeFileSync(D + '/browser.json', JSON.stringify({ bookmarks: [{ url: U + 'mark', title: 'Моя закладка' }, { url: 'https://vk.com/', title: 'ВК мой' }] }));
 await start();
-let d = await dial(); ok('закладки перенесены, пусто добито до 8', d.length === 8 && d[0].title === 'Моя закладка' && d.filter((x) => x.url.includes('vk.com')).length === 1, d.map((x) => x.title));
+let d = await dial(); ok('закладки перенесены, пусто добито до 10', d.length === 10 && d[0].title === 'Моя закладка' && d.filter((x) => x.url.includes('vk.com')).length === 1, d.map((x) => x.title));
 ok('значок найден по разметке', await until(async () => (await dial())[0].icon.startsWith('data:image/png')) && asked.includes('/big.png') && !asked.includes('/small.png'), asked);
-await until(async () => (await dial()).every((x) => x.icon), 12000); await zz(400); console.log('значки:', (await dial()).filter((x) => x.icon).length, 'из 8'); shot('d1');
+await until(async () => (await dial()).every((x) => x.icon), 12000); await zz(400); console.log('значки:', (await dial()).filter((x) => x.icon).length, 'из 10', (await dial()).filter((x) => !x.icon).map((x) => x.title)); shot('d1');
 for (const x of (await dial()).slice(1)) await run('dial-remove', x.id);
 await zz(300); ok('удаление с возвратом', (await dial()).length === 1 && await ui.locator('#snack').isVisible()); await ui.click('#snack button'); await zz(200); ok('вернули', (await dial()).length === 2, await names());
 await run('dial-remove', (await dial())[1].id); await zz(200);
@@ -92,5 +92,10 @@ await run('new'); await zz(400); ok('частые сайты', (await ui.locator
 await run('incognito'); await zz(800); ok('в инкогнито табла нет', !await ui.locator('.site').count() && !await ui.evaluate(() => document.querySelector('#page').dataset.wall)); await run('dial-page'); await run('incognito-end'); await zz(800);
 await run('theme'); await run('theme'); await run('dial-set', { wall: 'forest' }); await zz(700); shot('d11'); await run('dial-set', { wall: 'own' }); await zz(200); const kept = await names(); await app.close(); await start(); ok('после перезапуска всё на месте', (await names()) === kept && (await get()).engine === 'Яндекс' && await ui.evaluate(() => DIAL.wall === 'own'), await names());
 await app.close();
-fs.writeFileSync(D + '/dial.json', '{"items":'); await start(); ok('битый файл табла не мешает запуску', (await dial()).length === 8 && fs.existsSync(D + '/dial.json.broken')); await app.close();
+fs.writeFileSync(D + '/dial.json', '{"items":'); await start(); ok('битый файл табла не мешает запуску', (await dial()).length === 10 && fs.existsSync(D + '/dial.json.broken')); await app.close();
+// табло из 1.2.0: старые сайты один раз меняются на новые
+const t = (id, title, url) => ({ id, title, url, icon: '' });
+fs.writeFileSync(D + '/dial.json', JSON.stringify({ size: 'l', often: false, wall: 'sea', items: [t('a', 'YouTube', 'https://www.youtube.com/'), t('b', 'ВКонтакте', 'https://vk.com/'), t('c', 'Группа', 'https://vk.com/club1'), { id: 'f', title: 'Папка', items: [t('g', 'Яндекс', 'https://ya.ru/'), t('h', 'Моё', U + 'my')] }, t('e', 'X свой', 'https://x.com/me')] }));
+await start(); ok('старое табло обновлено', (await names()) === 'YouTube,Facebook,Threads,Группа,[DuckDuckGo,Моё],X свой,Zona' && await ui.evaluate(() => DIAL.size === 'l' && DIAL.wall === 'sea'), await names());
+await run('dial-remove', (await dial()).find((x) => x.title === 'Zona').id); await zz(200); await app.close(); await start(); ok('удалённое не возвращается', !(await names()).includes('Zona'), await names()); await app.close();
 console.log(bad ? `BAD ${bad}` : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -17,7 +17,7 @@ cp $WINEPREFIX/drive_c/windows/system32/notepad.exe /tmp/np.exe
 open $SETUP; shot v1; c 520 412; sleep .9; shot v2; c 520 412; sleep .8
 cp /tmp/np.exe "$O/MD3Browser.exe"; (cd "$O"; wine MD3Browser.exe >/dev/null 2>&1 &); sleep 2; xdotool windowactivate $(win) 2>/dev/null; xdotool windowraise $(win); sleep .5
 c 400 412; sleep 1; shot v3; c 420 412; sleep .6; shot v3b; sleep 9; shot v4
-ok "обновлено на месте" 'cmp -s app/resources/app.asar "$O/resources/app.asar" && cmp -s app/MD3Browser.exe "$O/MD3Browser.exe"'; ok "чужой файл цел" '[ -f "$O/resources/мой файл.txt" ]'; ok "версия 1.2.0" 'reg "$UN" | grep -q 1.2.0'; ok "временных папок нет" '! ls -d "$O"/.md3* 2>/dev/null'; ok "ярлык не навязан" '! ls $U/Desktop/MD3*.lnk 2>/dev/null'; ok "браузер закрыт" '! pgrep -f MD3Browser.exe >/dev/null'
+ok "обновлено на месте" 'cmp -s app/resources/app.asar "$O/resources/app.asar" && cmp -s app/MD3Browser.exe "$O/MD3Browser.exe"'; ok "чужой файл цел" '[ -f "$O/resources/мой файл.txt" ]'; ok "версия 1.2.1" 'reg "$UN" | grep -q 1.2.1'; ok "временных папок нет" '! ls -d "$O"/.md3* 2>/dev/null'; ok "ярлык не навязан" '! ls $U/Desktop/MD3*.lnk 2>/dev/null'; ok "браузер закрыт" '! pgrep -f MD3Browser.exe >/dev/null'
 xdotool key Escape; gone
 # 3. тихое удаление с данными; чужой файл не трогаем
 wine "$O/uninstall.exe" /S /purge; sleep 5; ok "тихое удаление" '[ ! -f "$O/MD3Browser.exe" ] && [ -f "$O/resources/мой файл.txt" ]'; ok "данные стёрты" '[ ! -e $U/AppData/Roaming/MD3Browser ]'; rm -rf "$O"
